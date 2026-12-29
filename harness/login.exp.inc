@@ -179,21 +179,23 @@ expect {
 # privileged commands rather than repeating the test at each one. A function,
 # so it behaves the same in sh and in zsh, which is admin's shell.
 send "r() { if \[ \"\$(id -u)\" = 0 \]; then \"\$@\"; else sudo \"\$@\"; fi; }\r"
-# The boot was verbose on purpose (boot_verbose / boot -v: the serial
-# transcript is the diagnostic), but bootverbose lines don't stop at the login.
-# kextd keeps loading kexts, and each one without CTF prints two notes
-# (kern_ctf.c and kern_linker.c, both under bootverbose). With two CPUs they
-# land inside the session: after the prompt, so the login wait never matched,
-# and in the middle of a check's output ("27.1.0-failed to load CTF for ...").
-# Turn verbose output off now that the boot is over; panics and real errors
-# still print. Wait for it to finish: sudo runs the command on a pty of its own,
-# so anything typed while it runs goes to sysctl instead of the shell (the
-# next step's sync echo was lost that way).
-send "r sysctl debug.bootverbose=0 >/dev/null 2>&1; echo NB-QUIET'-'DONE\r"
+# Mute the kernel console for the session. The boot was verbose on purpose
+# (the serial transcript is the diagnostic), but the kernel keeps writing to the
+# serial console after the login: kextd is still loading kexts (two CPUs), each
+# printing CTF notes under bootverbose, and the DRM drivers print their attach
+# lines whatever the verbosity. Those landed after the prompt (the login wait
+# never matched) and in the middle of a check's output ("27.1.0-failed to load
+# CTF for ...", "NB-DESK-JOB Wind<drm line>owServer"). kern.consmute stops
+# kernel text on the console only; the shell's own output goes through the
+# tty, and a panic unmutes (vpanic clears cn_mute), so a panic still shows.
+# teardown.exp.inc unmutes before the poweroff, whose kernel lines it reads.
+# Wait for it to finish: sudo runs the command on a pty of its own, so anything
+# typed while it runs goes to sysctl instead of the shell.
+send "r sysctl kern.consmute=1 >/dev/null 2>&1; echo NB-QUIET'-'DONE\r"
 set _saved_quiet_timeout $timeout
 set timeout 30
 expect {
     "NB-QUIET-DONE" {}
-    timeout { puts "\nWARN: no answer from the bootverbose sysctl within 30s; going on" }
+    timeout { puts "\nWARN: no answer from the console mute within 30s; going on" }
 }
 set timeout $_saved_quiet_timeout

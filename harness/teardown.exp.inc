@@ -41,7 +41,9 @@ expect {
     -re {[#%$] $}     { }
 }
 
-send "r shutdown -p now; echo NB-SHUTDOWN-RC=\$?\r"
+# login.exp.inc muted the kernel console for the session; the shutdown's
+# kernel lines are what this block reads, so unmute first.
+send "r sysctl kern.consmute=0 >/dev/null 2>&1; r shutdown -p now; echo NB-SHUTDOWN-RC=\$?\r"
 set timeout 180
 set shutdown_progress 0
 set shutdown_rc ""
@@ -66,7 +68,7 @@ expect {
         }
         send "\r"
         sleep 1
-        send "r halt -p\r"
+        send "r sysctl kern.consmute=0 >/dev/null 2>&1; r halt -p\r"
         expect { timeout {} eof {} "Uptime:" {} }
         catch { close }
         catch { wait }
@@ -90,7 +92,7 @@ expect {
                 puts "\nFAIL: SHUTDOWN-P — poweroff banner seen but qemu did not exit within 180s (nextbsd#503); forcing halt -p"
                 send "\r"
                 sleep 1
-                send "r halt -p\r"
+                send "r sysctl kern.consmute=0 >/dev/null 2>&1; r halt -p\r"
                 expect { timeout {} eof {} "Uptime:" {} }
                 catch { close }
                 catch { wait }

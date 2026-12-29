@@ -152,7 +152,7 @@ while {1} {
     set line [readline]
     if {$line eq "" || [string match "r()*" $line]} {
         prompt
-    } elseif {[string match "r sysctl debug.bootverbose=0*" $line]} {
+    } elseif {[string match "r sysctl kern.consmute=1*" $line]} {
         say "NB-QUIET-DONE"
         prompt
     } elseif {[string match "*freebsd-launchd-mach*" $line]} {
