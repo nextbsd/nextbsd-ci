@@ -56,7 +56,7 @@ expect {
 # headless-console (no desktop login window), so nextbsd-fetch always prints
 # after a clean login; it is the hard "shell is alive" gate.
 #
-# Stage 2 (below) waits for the shell prompt ([#%$] $) -- proof the shell is
+# Stage 2 (below) waits for the shell prompt (re_shell_prompt) -- proof the shell is
 # idle and accepting input, which the banner alone does not establish (it
 # renders before the shell settles). The % only counts once the banner (or
 # login) has been seen, so a stray driver line ending in % before the banner
@@ -76,8 +76,10 @@ set at_prompt 0
 expect {
     timeout {
         puts "\n... no login prompt and no session message; probing for a shell"
+        # The sentinel is typed with quotes in the middle, so only the shell's
+        # output can match it, never the terminal's echo of the typed line.
         send "\r"
-        send "echo NB-SHELL-READY\r"
+        send "echo NB-SHELL'-'READY\r"
         expect {
             -timeout 90
             timeout {
@@ -131,10 +133,12 @@ if {$at_login} {
                 }
                 "Password:" { send "\r"; exp_continue }
                 -re $re_shell_prompt { set at_prompt 1; puts "\nOK: at root shell prompt" }
+                -re $re_login_prompt { set at_prompt 1; puts "\nOK: at root shell prompt" }
             }
         }
         "Password:" { send "\r"; exp_continue }
         -re $re_shell_prompt { set at_prompt 1; puts "\nOK: logged in as admin" }
+        -re $re_login_prompt { set at_prompt 1; puts "\nOK: logged in as admin" }
     }
 }
 # Stage 2: the shell prompt (the shell is idle/ready). Skipped when the login
@@ -149,7 +153,7 @@ if {!$at_prompt} {
 expect {
     timeout {
         send "\r"
-        send "echo NB-SHELL-READY\r"
+        send "echo NB-SHELL'-'READY\r"
         expect {
             -timeout 90
             timeout {
@@ -178,3 +182,35 @@ expect {
 # privileged commands rather than repeating the test at each one. A function,
 # so it behaves the same in sh and in zsh, which is admin's shell.
 send "r() { if \[ \"\$(id -u)\" = 0 \]; then \"\$@\"; else sudo \"\$@\"; fi; }\r"
+
+# Mute the kernel console for the rest of the session (NB_CONSOLE_MUTE=0 opts
+# out). The boot is verbose on purpose: the serial transcript up to here is
+# the diagnostic. After the login, though, kernel text and the harness's
+# command protocol share one serial line, and the kernel writes between any
+# two characters: kextd is often still loading drivers when a login
+# completes, and their attach lines (DRM, VT, iokit matching, the CTF notes of
+# nextbsd/nextbsd-kernel-extensions-graphics#54) landed inside command output
+# ("27.1.0-failed to load CTF for IntelEM", "NB-DESK-JOB Wind<drm line>owServer"),
+# so sentinels and values stopped matching (nextbsd/nextbsd#1145). A wait for
+# silence only narrows that race; a late "em0: Link is up" or "FIB: ..." still
+# lands somewhere. kern.consmute stops kernel output on the console only: the
+# shell's output goes through its tty and is unaffected, every message stays
+# in the message buffer (dmesg), and a panic unmutes (vpanic clears cn_mute),
+# so a panic still reaches re_panic. teardown.exp.inc unmutes before the
+# poweroff, whose kernel lines it reads.
+#
+# The sentinel wait is not optional: r() runs sudo, and sudo gives the command
+# a pty of its own, so anything typed while it runs goes to sysctl instead of
+# the shell (a typed sync echo was lost that way). The sentinel prints after
+# the mute is in effect, so no kernel text can split it.
+if {![info exists env(NB_CONSOLE_MUTE)] || $env(NB_CONSOLE_MUTE) ne "0"} {
+    set _saved_quiet_timeout $timeout
+    set timeout 60
+    send "r sysctl kern.consmute=1 >/dev/null 2>&1; echo NB-QUIET'-'DONE\r"
+    expect {
+        timeout { puts "\nWARN: the kernel console mute did not answer within 60s; going on unmuted" }
+        -re $re_panic { puts "\nFAIL: kernel panic after the login"; exit 1 }
+        "NB-QUIET-DONE" { puts "\nOK: kernel console muted for the session (kern.consmute=1)" }
+    }
+    set timeout $_saved_quiet_timeout
+}

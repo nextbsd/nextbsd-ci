@@ -87,6 +87,18 @@ run_case ok 0 /usr/tests/freebsd-launchd-mach/run.sh "" env 1
 run_case ok 0 /usr/tests/freebsd-launchd-mach/run.sh "" efi 1
 # The typed fallback survives `boot -v` arriving as `boot v`.
 run_case ok 0 /usr/tests/freebsd-launchd-mach/run.sh "" dropdash 0
+# Kernel text after the login (nextbsd/nextbsd#1145): it follows the login
+# prompt in the same write and splits command output until the console is
+# muted. The login must still be recognised and the suite must pass.
+NB_SELFTEST_NOISE=1; export NB_SELFTEST_NOISE
+run_case ok 0 /usr/tests/freebsd-launchd-mach/run.sh
+run_case loginonly 0 "" 1
+# The same guest with the mute turned off: the split lines hide the summary,
+# so the suite block runs out its budget (rc 2). Proves the mute is what
+# carries the case above.
+NB_CONSOLE_MUTE=0; export NB_CONSOLE_MUTE
+run_case ok 2 /usr/tests/freebsd-launchd-mach/run.sh
+unset NB_SELFTEST_NOISE NB_CONSOLE_MUTE
 
 if [ "$fail" -ne 0 ]; then
     echo "==> SELFTEST FAILED"

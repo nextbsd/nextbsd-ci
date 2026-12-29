@@ -61,7 +61,7 @@ expect {
         exit 1
     }
     "NB-END-STATE" { puts "\nOK: shell alive after the suite" }
-    -re {[#%$] $} { puts "\nOK: shell alive after the suite" }
+    -re $re_shell_prompt { puts "\nOK: shell alive after the suite" }
 }
 
 # #428 end-state HOLD: a single probe is not a stability proof. The class this

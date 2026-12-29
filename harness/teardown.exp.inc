@@ -32,16 +32,26 @@
 #      sending into that races the tty: zsh sees an empty line, prints a fresh
 #      prompt, and `shutdown` never runs at all. So synchronise on a sentinel
 #      first, then send.
+#
+# The wait is bounded on its own (60 s), not by whatever budget the previous
+# block left: once the sentinel is back the prompt follows at once, and a
+# prompt the pattern misses must not cost the whole global budget (8 minutes
+# a lane, nextbsd/nextbsd#1145).
+#
+# login.exp.inc muted the kernel console for the session; this stage reads the
+# shutdown's kernel lines, so the same command line unmutes first (and so does
+# each forced halt below).
 
+set timeout 60
 send "\r"
 send "echo NB-PRE'-'SHUTDOWN\r"
 expect {
-    timeout           { puts "\nWARN: no prompt before poweroff; sending anyway" }
-    "NB-PRE-SHUTDOWN" { exp_continue }
-    -re {[#%$] $}     { }
+    timeout              { puts "\nWARN: no prompt before poweroff; sending anyway" }
+    "NB-PRE-SHUTDOWN"    { exp_continue }
+    -re $re_shell_prompt { }
 }
 
-send "r shutdown -p now; echo NB-SHUTDOWN-RC=\$?\r"
+send "r sysctl kern.consmute=0 >/dev/null 2>&1; r shutdown -p now; echo NB-SHUTDOWN-RC=\$?\r"
 set timeout 180
 set shutdown_progress 0
 set shutdown_rc ""
@@ -66,7 +76,7 @@ expect {
         }
         send "\r"
         sleep 1
-        send "r halt -p\r"
+        send "r sysctl kern.consmute=0 >/dev/null 2>&1; r halt -p\r"
         expect { timeout {} eof {} "Uptime:" {} }
         catch { close }
         catch { wait }
@@ -90,7 +100,7 @@ expect {
                 puts "\nFAIL: SHUTDOWN-P — poweroff banner seen but qemu did not exit within 180s (nextbsd#503); forcing halt -p"
                 send "\r"
                 sleep 1
-                send "r halt -p\r"
+                send "r sysctl kern.consmute=0 >/dev/null 2>&1; r halt -p\r"
                 expect { timeout {} eof {} "Uptime:" {} }
                 catch { close }
                 catch { wait }

@@ -16,7 +16,7 @@
 # usage:
 #   [ARCH=amd64|arm64] [NB_SUITE="path1 path2"] [NB_SUITE_TIMEOUT=480]
 #   [NB_OVERLAY=manifest/overlay-<repo>.tsv] [NB_BOOT_TRACE=0|1]
-#   [NB_MEDIA=disk|cd] [NB_QEMU_ARGV=...]
+#   [NB_MEDIA=disk|cd] [NB_QEMU_ARGV=...] [NB_CONSOLE_MUTE=0]
 #   boot-test.sh path/to/image.img[.zip|.gz]
 #
 # NB_SUITE is one or more on-image suites (space-separated), each of which

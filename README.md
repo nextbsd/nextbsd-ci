@@ -70,7 +70,11 @@ ARCH=amd64 NB_SUITE="/usr/tests/freebsd-launchd-mach/run.sh" \
 `overlay-nextbsd.tsv`); `NB_BOOT_TRACE=1` opts into the launchd/mach debug
 kenvs for a root-cause run; `NB_MEDIA=cd` boots a live ISO. The guest gets
 two CPUs (`-smp 2`) so early-boot SMP races show up here; `NB_SMP` changes
-the count.
+the count. After the login the harness mutes the kernel console
+(`kern.consmute=1`) so late driver messages cannot split its command output;
+the boot up to the login stays verbose, a panic unmutes itself, and the
+teardown unmutes before the poweroff. `NB_CONSOLE_MUTE=0` keeps the console
+unmuted.
 
 ## Selftest
 

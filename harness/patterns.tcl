@@ -36,7 +36,21 @@ set re_early_init  {early-init: sethostname\('([^']+)'\)}
 # login(1)'s session message (a syslog line that only reaches the console when
 # syslogd is unreachable — nextbsd-userland#289) and the shell prompt.
 set re_session_msg  {login on console as ([a-z_][a-z0-9_.-]*)}
-set re_shell_prompt {[#%$] $}
+# The prompt, at the end of what has arrived. zsh's line editor writes
+# terminal-mode sequences straight after drawing the prompt: ESC[?2004h
+# (bracketed paste on) on every NextBSD image. When the prompt and that
+# sequence come in one read, a bare `[#%$] $` never matches, and each wait
+# ran out its whole budget (8 minutes) before a fallback carried the boot
+# (nextbsd/nextbsd#1145: img-test Server arm64, 18 minutes against 2). With
+# one CPU they used to arrive in two reads; with -smp 2 they mostly don't.
+# So any CSI sequences after the prompt's trailing space are allowed.
+set re_shell_prompt {[#%$] (?:\x1b\[[0-9;?]*[A-Za-z])*$}
+# The prompt as a login draws it (user@host cwd %), anywhere in the buffer.
+# For the login only: nothing has been typed yet, so it cannot match a
+# command's echo, and kernel text written straight after the prompt (kextd
+# still loading drivers when a Desktop image's login completes) does not hide
+# it the way it hides the end-anchored re_shell_prompt.
+set re_login_prompt {@[^\r\n]* [#%$] }
 
 # nextbsd-fetch(1) login banner (nextbsd-userland#298): "Welcome to NextBSD!".
 # Run from /etc/zprofile at login, so it prints INSIDE the shell after the
