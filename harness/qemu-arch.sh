@@ -13,13 +13,14 @@
 #   firmware OVMF                           AAVMF / QEMU_EFI
 #   NIC      e1000 (ROM ships with qemu)    virtio-net-pci, romfile= (see below)
 #   TCG cpu  qemu64                         max
+#   accel    KVM (ubuntu-24.04)             TCG, thread=multi (no /dev/kvm)
 #   CD       -cdrom (SATA/ATAPI on q35)     virtio-scsi + scsi-cd (virt has no IDE)
 #   video    default VGA + virtio-gpu-pci   virtio-gpu-pci (virt has NONE)
 #   CPUs     2 (NB_SMP)                     2 (NB_SMP)
 #
-# The same split is proven in nextbsd-userland's tests/boot-test.sh, which has
-# been booting the aarch64 CI image under KVM on GitHub's ubuntu-24.04-arm
-# runners since #355.
+# The same split is proven in nextbsd-userland's tests/boot-test.sh (since
+# #355). The amd64 lanes get KVM; GitHub's ubuntu-24.04-arm runners have no
+# /dev/kvm, so the arm64 lanes run multi-threaded TCG (see the accel block).
 #
 # Usage:  . harness/qemu-arch.sh ; qemu_arch_setup <media-path> [<name-hint>]
 # Exports (consumed by the generated expect scripts via env):
@@ -120,17 +121,29 @@ qemu_arch_setup() {
     # at the OK prompt. No real machine reports that SKU.
     SMBIOS_ARGS="-smbios type=1,sku=NextBSD-CI"
 
-    # KVM when the runner is the same arch as the guest (ubuntu-24.04 for amd64,
-    # ubuntu-24.04-arm for arm64); single-threaded TCG otherwise.
+    # KVM when the runner exposes it; multi-threaded TCG otherwise.
+    #
+    # GitHub's ubuntu-24.04 (amd64) runners expose /dev/kvm. Its
+    # ubuntu-24.04-arm runners do NOT (no nested virtualization on those VMs:
+    # there is no /dev/kvm to chmod), so every arm64 lane runs under TCG
+    # (nextbsd-ci#32). Say which case this is, so the log answers it.
     if [ -e /dev/kvm ]; then
         sudo chmod 666 /dev/kvm 2>/dev/null || true
+        echo "==> /dev/kvm: $(ls -l /dev/kvm 2>&1)"
+    else
+        echo "==> /dev/kvm: not present on this runner ($(uname -m), $(nproc 2>/dev/null || echo '?') host CPUs)"
     fi
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
         ACCEL_FLAGS="-accel kvm -cpu host"
         echo "==> using KVM acceleration"
     else
-        ACCEL_FLAGS="-accel tcg,thread=single -cpu $_tcg_cpu"
-        echo "==> using TCG (single-thread, cpu=$_tcg_cpu)"
+        # One host thread per vCPU (MTTCG) instead of one thread round-robining
+        # all of them: with SMP_ARGS' 2 vCPUs on a 4-CPU runner, the guest's
+        # CPUs run in parallel instead of taking turns on one host thread.
+        # NB_TCG_THREAD=single restores the old shape.
+        _tcg_thread=${NB_TCG_THREAD:-multi}
+        ACCEL_FLAGS="-accel tcg,thread=$_tcg_thread -cpu $_tcg_cpu"
+        echo "==> using TCG (thread=$_tcg_thread, cpu=$_tcg_cpu)"
     fi
 
     FW=""
