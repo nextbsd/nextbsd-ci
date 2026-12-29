@@ -22,6 +22,16 @@
 #                         dropdash  efi, and the first `boot -v` arrives as
 #                                   `boot v` (the UART drop, nextbsd-kernel
 #                                   job 128521056625): the harness must resend
+#   NB_SELFTEST_NOISE  1 = the kernel keeps writing after the login, as kextd
+#                         does on a Desktop image (nextbsd/nextbsd#1145): a
+#                         kernel line follows the login prompt in the same
+#                         write, and until the harness mutes the console
+#                         (kern.consmute=1) every line of command output has
+#                         a kernel line spliced into its middle
+#
+# The prompt is zsh's: "admin@selftest ~ % " and then ESC[?2004h (bracketed
+# paste on) in the same write, the shape that hid every prompt from a bare
+# `[#%$] $` (nextbsd/nextbsd#1145).
 #
 # Mode semantics (the exit class the harness is expected to reach):
 #   ok         every marker OK/SKIP per the plan, sentinel fail=0  -> rc 0
@@ -40,7 +50,25 @@ if {[info exists env(NB_ARCH)] && $env(NB_ARCH) ne ""} { set arch $env(NB_ARCH) 
 # stall. Real qemu writes unbuffered; the mock must behave the same.
 proc say {line} { puts -nonewline "$line\r\n"; flush stdout }
 proc sayraw {s} { puts -nonewline $s; flush stdout }
-proc prompt {} { sayraw "admin@selftest ~ % " }
+proc prompt {} { sayraw "admin@selftest ~ % \033\[?2004h" }
+
+# The kernel console (NB_SELFTEST_NOISE): one kext's CTF note, the line the
+# production boots printed into the middle of command output.
+set noise 0
+if {[info exists env(NB_SELFTEST_NOISE)] && $env(NB_SELFTEST_NOISE) eq "1"} { set noise 1 }
+set muted 0
+set kline "link_elf_ctf_get(175): module /System/Library/Extensions/IntelEM.kext/Contents/MacOS/IntelEM has no .SUNW_ctf section"
+# out <line> — one line of command output, with a kernel line spliced into
+# its middle while the console is noisy and unmuted.
+proc out {line} {
+    global noise muted kline
+    if {$noise && !$muted && [string length $line] > 1} {
+        set h [expr {[string length $line] / 2}]
+        sayraw "[string range $line 0 [expr {$h - 1}]]$kline\r\n[string range $line $h end]\r\n"
+    } else {
+        say $line
+    }
+}
 proc readline {} {
     set line [gets stdin]
     if {[eof stdin]} { exit 0 }
@@ -80,13 +108,13 @@ proc emit_plan {planvar} {
             # does on a real serial console: the harness must still log it.
             sayraw "$marker-FAIL"; after 300; say ": mock reason"; incr fail
         } elseif {$kind eq "SKIP"} {
-            say "$marker-SKIP"; incr skip
+            out "$marker-SKIP"; incr skip
         } else {
-            say "$marker-OK"; incr ok
+            out "$marker-OK"; incr ok
         }
     }
     if {$mode eq "nosummary"} { return }
-    say "NEXTBSD-TEST-SUMMARY ok=$ok fail=$fail skip=$skip"
+    out "NEXTBSD-TEST-SUMMARY ok=$ok fail=$fail skip=$skip"
 }
 
 # ----------------------------------------------------------------- the boot --
@@ -144,7 +172,13 @@ if {[string match "set *" $line] || [string match "boot*" $line] || $line eq ""}
 }
 say "Password:"
 set line [readline]                     ;# empty
-prompt
+if {$noise} {
+    # kextd still loading drivers as the login completes: kernel text right
+    # behind the prompt, in the same write.
+    sayraw "admin@selftest ~ % \033\[?2004h$kline\r\n"
+} else {
+    prompt
+}
 set line [readline]                     ;# the r() wrapper definition
 prompt
 
@@ -152,25 +186,38 @@ while {1} {
     set line [readline]
     if {$line eq "" || [string match "r()*" $line]} {
         prompt
+    } elseif {[string match "r sysctl kern.consmute=1*" $line]} {
+        set muted 1
+        out "NB-QUIET-DONE"
+        prompt
     } elseif {[string match "*freebsd-launchd-mach*" $line]} {
         emit_plan plan_s1
         prompt
     } elseif {[string match "*iokit*" $line]} {
         emit_plan plan_s2
         prompt
-    } elseif {[string match "*NB-SHELL-READY*" $line]} {
-        say "NB-SHELL-READY"
+    } elseif {[string match "*NB-SHELL*READY*" $line]} {
+        out "NB-SHELL-READY"
         prompt
     } elseif {[string match "*NB-END-STATE*" $line]} {
-        say "NB-END-STATE"
+        out "NB-END-STATE"
         prompt
     } elseif {[string match "*NB-HOLD*" $line]} {
         # The end-state hold heartbeat (nextbsd#428): answer once; the harness
         # then watches for a reset. A stable mock stays up, so it never emits
         # the reset signals the hold fails on.
-        say "NB-HOLD"
+        out "NB-HOLD"
         prompt
     } elseif {[string match "*shutdown*" $line]} {
+        if {[string match "*kern.consmute=0*" $line]} { set muted 0 }
+        if {$muted} {
+            # A muted console would hide the shutdown's kernel lines, which
+            # teardown.exp.inc gates on; the harness must unmute first.
+            # Answered as the wrong outcome, so the case fails (rc 1).
+            say "mock-guest: shutdown with the kernel console still muted"
+            say "Rebooting system now..."
+            exit 0
+        }
         if {$mode eq "reboot"} {
             say "Rebooting system now..."
             exit 0
