@@ -186,5 +186,14 @@ send "r() { if \[ \"\$(id -u)\" = 0 \]; then \"\$@\"; else sudo \"\$@\"; fi; }\r
 # land inside the session: after the prompt, so the login wait never matched,
 # and in the middle of a check's output ("27.1.0-failed to load CTF for ...").
 # Turn verbose output off now that the boot is over; panics and real errors
-# still print.
-send "r sysctl debug.bootverbose=0 >/dev/null 2>&1\r"
+# still print. Wait for it to finish: sudo runs the command on a pty of its own,
+# so anything typed while it runs goes to sysctl instead of the shell (the
+# next step's sync echo was lost that way).
+send "r sysctl debug.bootverbose=0 >/dev/null 2>&1; echo NB-QUIET'-'DONE\r"
+set _saved_quiet_timeout $timeout
+set timeout 30
+expect {
+    "NB-QUIET-DONE" {}
+    timeout { puts "\nWARN: no answer from the bootverbose sysctl within 30s; going on" }
+}
+set timeout $_saved_quiet_timeout

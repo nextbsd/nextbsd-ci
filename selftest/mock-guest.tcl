@@ -150,8 +150,10 @@ prompt
 
 while {1} {
     set line [readline]
-    if {$line eq "" || [string match "r()*" $line] ||
-        [string match "r sysctl debug.bootverbose=0*" $line]} {
+    if {$line eq "" || [string match "r()*" $line]} {
+        prompt
+    } elseif {[string match "r sysctl debug.bootverbose=0*" $line]} {
+        say "NB-QUIET-DONE"
         prompt
     } elseif {[string match "*freebsd-launchd-mach*" $line]} {
         emit_plan plan_s1
