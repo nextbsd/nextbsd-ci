@@ -23,6 +23,7 @@
 # Usage:  . harness/qemu-arch.sh ; qemu_arch_setup <media-path> [<name-hint>]
 # Exports (consumed by the generated expect scripts via env):
 #   ARCH QEMU MACHINE FW ACCEL_FLAGS NET_ARGS DISK_ARGS CD_ARGS VIDEO_ARGS
+#   SMBIOS_ARGS
 #
 # NB_QEMU_ARGV: full replacement argv for the guest (space-separated). When
 # set, the spawn uses it instead of the real qemu binary and the UEFI
@@ -104,6 +105,12 @@ qemu_arch_setup() {
     # virtio-blk is available on both machines and needs no option ROM.
     DISK_ARGS="-drive file=$_media,format=raw,if=virtio"
 
+    # Say "this is CI" in the machine's SMBIOS (type 1 SKU). Shipped images
+    # boot with no autoboot countdown; the NextBSD loader gives a machine
+    # whose SKU is NextBSD-CI the 5 s countdown loader_prompt needs to stop
+    # at the OK prompt. No real machine reports that SKU.
+    SMBIOS_ARGS="-smbios type=1,sku=NextBSD-CI"
+
     # KVM when the runner is the same arch as the guest (ubuntu-24.04 for amd64,
     # ubuntu-24.04-arm for arm64); single-threaded TCG otherwise.
     if [ -e /dev/kvm ]; then
@@ -129,5 +136,6 @@ qemu_arch_setup() {
     fi
 
     echo "==> $ARCH: $QEMU -machine $MACHINE | firmware $FW"
-    export ARCH QEMU MACHINE FW ACCEL_FLAGS NET_ARGS DISK_ARGS CD_ARGS VIDEO_ARGS
+    export ARCH QEMU MACHINE FW ACCEL_FLAGS NET_ARGS DISK_ARGS CD_ARGS VIDEO_ARGS \
+        SMBIOS_ARGS
 }

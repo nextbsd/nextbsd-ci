@@ -19,6 +19,10 @@ log_user 1
 
 set accel_flags [split $env(ACCEL_FLAGS) " "]
 set net_args    [split $env(NET_ARGS) " "]
+set smbios_args {}
+if {[info exists env(SMBIOS_ARGS)] && $env(SMBIOS_ARGS) ne ""} {
+    set smbios_args [split $env(SMBIOS_ARGS) " "]
+}
 set video_args  [split $env(VIDEO_ARGS) " "]
 set disk_args   [split $env(DISK_ARGS) " "]
 set cd_args     [split $env(CD_ARGS) " "]
@@ -35,7 +39,7 @@ if {[info exists env(NB_QEMU_ARGV)] && $env(NB_QEMU_ARGV) ne ""} {
     set spawn_args [split $env(NB_QEMU_ARGV) " "]
 } else {
     set spawn_args [concat [list $env(QEMU) -m 4G -machine $env(MACHINE) -bios $env(FW)] \
-                           $accel_flags $media_args $net_args $video_args \
+                           $accel_flags $smbios_args $media_args $net_args $video_args \
                            [list -display none -serial stdio -no-reboot]]
 }
 eval spawn $spawn_args
