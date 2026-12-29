@@ -37,6 +37,12 @@ set re_early_init  {early-init: sethostname\('([^']+)'\)}
 # syslogd is unreachable — nextbsd-userland#289) and the shell prompt.
 set re_session_msg  {login on console as ([a-z_][a-z0-9_.-]*)}
 set re_shell_prompt {[#%$] $}
+# The prompt as a login prints it (user@host cwd %), wherever it sits in the
+# buffer. Only for the login itself: nothing has been typed yet, so it can't
+# match a command's echo, and a kernel line written straight after the prompt
+# (kext loading under bootverbose, two CPUs) no longer hides it the way it
+# hides the end-anchored re_shell_prompt.
+set re_login_prompt {@[^\r\n]* [#%$] }
 
 # nextbsd-fetch(1) login banner (nextbsd-userland#298): "Welcome to NextBSD!".
 # Run from /etc/zprofile at login, so it prints INSIDE the shell after the

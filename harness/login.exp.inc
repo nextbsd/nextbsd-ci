@@ -135,6 +135,7 @@ if {$at_login} {
         }
         "Password:" { send "\r"; exp_continue }
         -re $re_shell_prompt { set at_prompt 1; puts "\nOK: logged in as admin" }
+        -re $re_login_prompt { set at_prompt 1; puts "\nOK: logged in as admin" }
     }
 }
 # Stage 2: the shell prompt (the shell is idle/ready). Skipped when the login
@@ -178,3 +179,12 @@ expect {
 # privileged commands rather than repeating the test at each one. A function,
 # so it behaves the same in sh and in zsh, which is admin's shell.
 send "r() { if \[ \"\$(id -u)\" = 0 \]; then \"\$@\"; else sudo \"\$@\"; fi; }\r"
+# The boot was verbose on purpose (boot_verbose / boot -v: the serial
+# transcript is the diagnostic), but bootverbose lines don't stop at the login.
+# kextd keeps loading kexts, and each one without CTF prints two notes
+# (kern_ctf.c and kern_linker.c, both under bootverbose). With two CPUs they
+# land inside the session: after the prompt, so the login wait never matched,
+# and in the middle of a check's output ("27.1.0-failed to load CTF for ...").
+# Turn verbose output off now that the boot is over; panics and real errors
+# still print.
+send "r sysctl debug.bootverbose=0 >/dev/null 2>&1\r"
